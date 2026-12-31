@@ -210,8 +210,7 @@ function createServer() {
       throw new Error(`Audio URL ${audioUrl.href} could not be fetched: ${error.message}`);
     }
     let response;
-    try {
-      response = await undiciFetch(audioUrl, { signal: AbortSignal.timeout(20_000), redirect: 'error', dispatcher: new Agent({ connect: { lookup: (hostname, options, callback) => {
+    const audioDispatcher = new Agent({ connect: { lookup: (hostname, options, callback) => {
         dnsLookup(hostname, { ...options, all: true, verbatim: true }).then(addresses => {
           if (!addresses.length) return callback(new Error('hostname did not resolve'));
           const isPrivate = address => {
@@ -228,9 +227,13 @@ function createServer() {
           if (options.all) return callback(null, addresses);
           callback(null, selected.address, selected.family);
         }).catch(callback);
-      } } }), headers: { accept: 'audio/*,application/octet-stream' } });
+      } } });
+    try {
+      response = await undiciFetch(audioUrl, { signal: AbortSignal.timeout(20_000), redirect: 'error', dispatcher: audioDispatcher, headers: { accept: 'audio/*,application/octet-stream' } });
     } catch (error) {
       throw new Error(`Audio URL ${audioUrl.href} could not be fetched: ${error.message}`);
+    } finally {
+      await audioDispatcher.close();
     }
     if (!response.ok) throw new Error(`Audio URL ${audioUrl.href} returned HTTP ${response.status}.`);
     const contentType = response.headers.get('content-type')?.split(';')[0]?.toLowerCase() || 'application/octet-stream';
