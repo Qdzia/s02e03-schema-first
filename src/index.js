@@ -251,11 +251,11 @@ function createServer() {
     if (!audio.length) throw new Error(`Audio URL ${audioUrl.href} is empty.`);
     const transcriptionKey = process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY;
     if (!transcriptionKey) throw new Error(`Transcription for audio URL ${audioUrl.href} is not configured: set OPENROUTER_API_KEY.`);
-    const client = new OpenAI({ apiKey: transcriptionKey, baseURL: process.env.OPENAI_BASE_URL || 'https://openrouter.ai/api/v1', timeout: Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 45_000), maxRetries: 0, defaultHeaders: { 'HTTP-Referer': PUBLIC_BASE_URL || 'http://localhost', 'X-OpenRouter-Title': 'S02E03 MCP server' } });
+    const client = new OpenAI({ apiKey: transcriptionKey, baseURL: process.env.OPENAI_BASE_URL || 'https://openrouter.ai/api/v1', timeout: Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 25_000), maxRetries: 0, defaultHeaders: { 'HTTP-Referer': PUBLIC_BASE_URL || 'http://localhost', 'X-OpenRouter-Title': 'S02E03 MCP server' } });
     const extension = ({ 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/aac': 'aac' })[contentType] || 'mp3';
     let transcription;
     try {
-      transcription = await client.audio.transcriptions.create({ file: new File([audio], `audio.${extension}`, { type: contentType }), model: process.env.TRANSCRIPTION_MODEL || 'openai/whisper-large-v3', language: 'pl', response_format: 'verbose_json', timestamp_granularities: ['segment'] });
+      transcription = await client.audio.transcriptions.create({ file: new File([audio], `audio.${extension}`, { type: contentType }), model: process.env.TRANSCRIPTION_MODEL || 'openai/whisper-large-v3-turbo', language: 'pl', response_format: 'verbose_json', timestamp_granularities: ['segment'] });
     } catch (error) {
       throw new Error(`Transcription provider failed for audio URL ${audioUrl.href}: ${error.message}`);
     }
