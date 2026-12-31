@@ -10,7 +10,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { isInitializeRequest, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -21,7 +21,6 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL;
 const MAX_FILE_BYTES = Number(process.env.MAX_FILE_BYTES || 10 * 1024 * 1024);
 const MAX_AUDIO_BYTES = Number(process.env.MAX_AUDIO_BYTES || 25 * 1024 * 1024);
-const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07'];
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(path.join(DATA_DIR, 'server.sqlite'));
@@ -255,14 +254,12 @@ const mcpHandler = async (req, res) => {
     } else if (sessionId) {
       return res.status(404).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Session not found' }, id: null });
     } else if (!sessionId && isInitializeRequest(req.body)) {
-      const clientVersion = req.body.params?.protocolVersion;
-      const protocolVersion = MCP_PROTOCOL_VERSIONS.includes(clientVersion) ? clientVersion : '2025-11-25';
       const sessionState = { transport: null };
       transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), onsessioninitialized: id => { sessionState.id = id; sessions.set(id, sessionState); } });
       sessionState.transport = transport;
       transport.onclose = () => { if (transport.sessionId) sessions.delete(transport.sessionId); };
       await createServer().connect(transport);
-      await transport.handleRequest(req, res, { ...req.body, params: { ...req.body.params, protocolVersion } });
+      await transport.handleRequest(req, res, req.body);
       return;
     } else {
       return res.status(400).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Initialize first' }, id: null });
