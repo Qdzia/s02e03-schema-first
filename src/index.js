@@ -72,7 +72,7 @@ const oauthProvider = {
       `pending:${hash(transaction)}`, client.client_id, params.codeChallenge, params.redirectUri,
       (params.scopes || []).join(' '), params.resource?.href || null, params.state || null, Date.now() + 10 * 60 * 1000);
     const clientName = escapeHtml(client.client_name || client.client_id);
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://hq.mega.dev; base-uri 'none'; frame-ancestors 'none'");
     res.setHeader('Cache-Control', 'no-store');
     const cookieName = publicBase().protocol === 'https:' ? '__Host-mcp_authorization' : 'mcp_authorization';
     res.cookie(cookieName, transaction, { httpOnly: true, secure: publicBase().protocol === 'https:', sameSite: 'lax', path: '/', maxAge: 10 * 60 * 1000 });

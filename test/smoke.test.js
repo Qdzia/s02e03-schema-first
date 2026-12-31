@@ -81,6 +81,7 @@ test('public metadata, authorization and protected MCP tools work', async t => {
   for (const [key, value] of Object.entries({ response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uris[0], code_challenge: challenge, code_challenge_method: 'S256', scope: 'mcp:tools', state: 'test-state', resource: `${baseUrl}/mcp` })) authUrl.searchParams.set(key, value);
   const authorize = await fetch(authUrl, { redirect: 'manual' });
   assert.equal(authorize.status, 200);
+  assert.match(authorize.headers.get('content-security-policy'), /form-action 'self' https:\/\/hq\.mega\.dev/);
   const cookieName = 'mcp_authorization';
   const cookie = authorize.headers.get('set-cookie').match(new RegExp(`${cookieName}=([^;]+)`))[1];
   const html = await authorize.text();
