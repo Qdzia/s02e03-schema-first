@@ -21,6 +21,8 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL;
 const MAX_FILE_BYTES = Number(process.env.MAX_FILE_BYTES || 10 * 1024 * 1024);
 const MAX_AUDIO_BYTES = Number(process.env.MAX_AUDIO_BYTES || 25 * 1024 * 1024);
+const MODERN_PROTOCOL_VERSION = '2026-07-28';
+const MODERN_PROTOCOL_META = 'io.modelcontextprotocol/protocolVersion';
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(path.join(DATA_DIR, 'server.sqlite'));
@@ -111,6 +113,34 @@ function result(value) {
 
 function createServer() {
   const server = new McpServer({ name: 'memo-upload-transcribe', version: '1.0.0' }, { capabilities: { tools: {} } });
+  server.server.setRequestHandler(z.object({ method: z.literal('server/discover'), params: z.object({ _meta: z.record(z.string(), z.unknown()).optional() }).optional() }), async request => {
+    const requestedVersion = request.params?._meta?.[MODERN_PROTOCOL_META];
+    if (requestedVersion !== MODERN_PROTOCOL_VERSION) throw Object.assign(new Error(`Unsupported protocol version: ${requestedVersion}`), { code: -32022, data: { supported: [MODERN_PROTOCOL_VERSION], requested: requestedVersion } });
+    return ({
+    resultType: 'complete',
+    supportedVersions: [MODERN_PROTOCOL_VERSION],
+    capabilities: { tools: {} },
+    _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'memo-upload-transcribe', version: '1.0.0' } },
+    instructions: 'This server provides memo, upload, and Polish audio transcription tools.',
+    ttlMs: 300_000,
+    cacheScope: 'public'
+  });
+  });
+  const modernMethods = ['ping', 'tools/list', 'tools/call'];
+  const requestHandlers = server.server._requestHandlers;
+  for (const method of modernMethods) {
+    const handler = requestHandlers.get(method);
+    if (handler) requestHandlers.set(method, async (request, extra) => {
+      const version = request.params?._meta?.[MODERN_PROTOCOL_META];
+      if (version === MODERN_PROTOCOL_VERSION) {
+        const params = { ...request.params };
+        delete params._meta;
+        return handler({ ...request, params }, extra);
+      }
+      if (version === undefined) return handler(request, extra);
+      throw Object.assign(new Error(`Unsupported protocol version: ${version}`), { code: -32022, data: { supported: [MODERN_PROTOCOL_VERSION], requested: version } });
+    });
+  }
   server.registerTool('memo_write', {
     title: 'Write a memo', description: 'Save a text note in the private memo store.',
     inputSchema: { text: z.string().min(1).max(100_000) },
@@ -244,6 +274,40 @@ const authMiddleware = requireBearerAuth({
   expectedResource: mcpUrl
 });
 const sessions = new Map();
+const isModernMcpRequest = req => req.body?.method === 'server/discover' || req.headers['mcp-method'] === 'server/discover' || req.body?.params?._meta?.[MODERN_PROTOCOL_META] === MODERN_PROTOCOL_VERSION || req.headers['mcp-protocol-version'] === MODERN_PROTOCOL_VERSION;
+const modernMcpHandler = async (req, res) => {
+  const request = req.body;
+  const requestMeta = request?.params?._meta;
+  const requestedVersion = requestMeta?.[MODERN_PROTOCOL_META];
+  if (request.method === 'server/discover' && requestedVersion === undefined) {
+    const server = createServer();
+    const discover = server.server._requestHandlers.get('server/discover');
+    const result = await discover(request, { authInfo: req.auth, requestId: request.id, sessionId: undefined });
+    res.set('Mcp-Method', 'server/discover');
+    return res.status(200).json({ jsonrpc: '2.0', id: request.id, result });
+  }
+  if (requestedVersion !== MODERN_PROTOCOL_VERSION || req.headers['mcp-protocol-version'] !== requestedVersion) {
+    return res.status(400).json({ jsonrpc: '2.0', id: request?.id ?? null, error: { code: -32022, message: 'Unsupported or mismatched protocol version', data: { supported: [MODERN_PROTOCOL_VERSION], requested: requestedVersion ?? req.headers['mcp-protocol-version'] } } });
+  }
+  if (!request || request.jsonrpc !== '2.0' || request.id === undefined || typeof request.method !== 'string') {
+    return res.status(400).json({ jsonrpc: '2.0', id: request?.id ?? null, error: { code: -32600, message: 'Invalid JSON-RPC request' } });
+  }
+  const methodHeader = req.headers['mcp-method'];
+  if (methodHeader !== request.method) return res.status(400).json({ jsonrpc: '2.0', id: request.id, error: { code: -32600, message: 'Mcp-Method does not match request method' } });
+  if (request.method === 'tools/call' && req.headers['mcp-name'] !== request.params?.name) return res.status(400).json({ jsonrpc: '2.0', id: request.id, error: { code: -32600, message: 'Mcp-Name does not match tool name' } });
+  const server = createServer();
+  const handler = server.server._requestHandlers.get(request.method);
+  if (!handler) return res.status(404).json({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: `Method not found: ${request.method}` } });
+  try {
+    const result = await handler(request, { authInfo: req.auth, requestId: request.id, sessionId: undefined, signal: AbortSignal.timeout(60_000) });
+    res.set('Mcp-Method', request.method);
+    if (request.method === 'tools/call') res.set('Mcp-Name', request.params.name);
+    return res.status(200).json({ jsonrpc: '2.0', id: request.id, result });
+  } catch (error) {
+    const code = Number.isInteger(error.code) ? error.code : -32603;
+    return res.status(200).json({ jsonrpc: '2.0', id: request.id, error: { code, message: error.message || 'Internal error', ...(error.data === undefined ? {} : { data: error.data }) } });
+  }
+};
 const mcpHandler = async (req, res) => {
   const sessionId = req.headers['mcp-session-id'];
   const session = sessionId ? sessions.get(sessionId) : undefined;
@@ -280,7 +344,7 @@ app.use('/mcp', (req, res, next) => {
   }
   next();
 });
-app.post('/mcp', authMiddleware, mcpHandler);
+app.post('/mcp', authMiddleware, (req, res, next) => isModernMcpRequest(req) ? modernMcpHandler(req, res) : mcpHandler(req, res).catch(next));
 app.get('/mcp', authMiddleware, (req, res) => {
   const session = sessions.get(req.headers['mcp-session-id']);
   if (!session) return res.status(req.headers['mcp-session-id'] ? 404 : 400).send('MCP session required');

@@ -128,6 +128,39 @@ test('public metadata, authorization and protected MCP tools work', async t => {
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['memo_search', 'memo_write', 'transcribe', 'upload']);
   assert.ok(tools.every(tool => tool.outputSchema));
 
+  const modernRequest = async (id, method, params = {}) => {
+    const headers = { ...authHeaders, 'mcp-protocol-version': '2026-07-28', 'mcp-method': method };
+    if (method === 'tools/call') headers['mcp-name'] = params.name;
+    const body = { jsonrpc: '2.0', id, method, params: { ...params, _meta: {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 's02e03-test', version: '1.0.0' },
+      'io.modelcontextprotocol/clientCapabilities': {}
+    } } };
+    const response = await fetch(`${baseUrl}/mcp`, { method: 'POST', headers, body: JSON.stringify(body) });
+    const responseText = await response.text();
+    assert.equal(response.status, 200, responseText);
+    return JSON.parse(responseText);
+  };
+  const discovery = await modernRequest(10, 'server/discover');
+  assert.deepEqual(discovery.result.supportedVersions, ['2026-07-28']);
+  const oldDiscoverHeaders = { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'server/discover' };
+  const oldDiscover = await fetch(`${baseUrl}/mcp`, {
+    method: 'POST', headers: oldDiscoverHeaders,
+    body: JSON.stringify({ jsonrpc: '2.0', id: 13, method: 'server/discover', params: { _meta: {
+      'io.modelcontextprotocol/protocolVersion': '2025-11-25',
+      'io.modelcontextprotocol/clientInfo': { name: 'old-client', version: '1.0.0' },
+      'io.modelcontextprotocol/clientCapabilities': {}
+    } } })
+  });
+  assert.equal(oldDiscover.status, 400);
+  const oldPayload = await readMcpResponse(oldDiscover);
+  assert.equal(oldPayload.error.code, -32022);
+  assert.deepEqual(oldPayload.error.data.supported, ['2026-07-28']);
+  const modernTools = await modernRequest(11, 'tools/list');
+  assert.deepEqual(modernTools.result.tools.map(tool => tool.name).sort(), ['memo_search', 'memo_write', 'transcribe', 'upload']);
+  const modernCall = await modernRequest(12, 'tools/call', { name: 'memo_write', arguments: { text: 'modern request' } });
+  assert.equal(modernCall.result.structuredContent.id.length, 36);
+
   const call = async (id, name, args) => {
     const response = await fetch(`${baseUrl}/mcp`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) });
     assert.equal(response.status, 200);
