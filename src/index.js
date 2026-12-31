@@ -255,7 +255,7 @@ function createServer() {
     const extension = ({ 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/aac': 'aac' })[contentType] || 'mp3';
     let transcription;
     try {
-      transcription = await client.audio.transcriptions.create({ file: new File([audio], `audio.${extension}`, { type: contentType }), model: process.env.TRANSCRIPTION_MODEL || 'openai/whisper-large-v3-turbo', language: 'pl', response_format: 'verbose_json', timestamp_granularities: ['segment'] });
+      transcription = await client.audio.transcriptions.create({ file: new File([audio], `audio.${extension}`, { type: contentType }), model: process.env.TRANSCRIPTION_MODEL || 'openai/whisper-large-v3-turbo', language: 'pl', response_format: 'verbose_json', timestamp_granularities: ['segment'], provider: { only: ['groq'], allow_fallbacks: false } });
     } catch (error) {
       throw new Error(`Transcription provider failed for audio URL ${audioUrl.href}: ${error.message}`);
     }
