@@ -230,21 +230,27 @@ function createServer() {
     try {
       response = await undiciFetch(audioUrl, { signal: AbortSignal.timeout(20_000), redirect: 'error', dispatcher: audioDispatcher, headers: { accept: 'audio/*,application/octet-stream' } });
     } catch (error) {
-      throw new Error(`Audio URL ${audioUrl.href} could not be fetched: ${error.message}`);
-    } finally {
       await audioDispatcher.close();
+      throw new Error(`Audio URL ${audioUrl.href} could not be fetched: ${error.message}`);
     }
-    if (!response.ok) throw new Error(`Audio URL ${audioUrl.href} returned HTTP ${response.status}.`);
+    if (!response.ok) {
+      await audioDispatcher.close();
+      throw new Error(`Audio URL ${audioUrl.href} returned HTTP ${response.status}.`);
+    }
     const contentType = response.headers.get('content-type')?.split(';')[0]?.toLowerCase() || 'application/octet-stream';
     if (!contentType.startsWith('audio/')) throw new Error(`Audio URL ${audioUrl.href} is not an audio file (content type ${contentType}).`);
     const declaredLength = Number(response.headers.get('content-length') || 0);
     if (declaredLength > MAX_AUDIO_BYTES) throw new Error(`Audio URL ${audioUrl.href} exceeds the configured size limit.`);
     const chunks = [];
     let audioSize = 0;
-    for await (const chunk of response.body) {
-      audioSize += chunk.length;
-      if (audioSize > MAX_AUDIO_BYTES) throw new Error(`Audio URL ${audioUrl.href} exceeds the configured size limit.`);
-      chunks.push(chunk);
+    try {
+      for await (const chunk of response.body) {
+        audioSize += chunk.length;
+        if (audioSize > MAX_AUDIO_BYTES) throw new Error(`Audio URL ${audioUrl.href} exceeds the configured size limit.`);
+        chunks.push(chunk);
+      }
+    } finally {
+      await audioDispatcher.close();
     }
     const audio = Buffer.concat(chunks);
     if (!audio.length) throw new Error(`Audio URL ${audioUrl.href} is empty.`);
@@ -257,8 +263,7 @@ function createServer() {
     audioForm.set('language', 'pl');
     audioForm.set('response_format', 'verbose_json');
     audioForm.set('timestamp_granularities[]', 'segment');
-    audioForm.set('provider', JSON.stringify({ only: ['groq'], allow_fallbacks: false }));
-    audioForm.set('file', new Blob([audio], { type: contentType }), `audio.${extension}`);
+    audioForm.set('source_url', audioUrl.href);
     const transcriptionController = new AbortController();
     const transcriptionTimeout = setTimeout(() => transcriptionController.abort(), Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 25_000));
     let transcriptionResponse;
