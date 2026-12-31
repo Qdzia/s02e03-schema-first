@@ -263,9 +263,9 @@ function createServer() {
     audioForm.set('language', 'pl');
     audioForm.set('response_format', 'verbose_json');
     audioForm.set('timestamp_granularities[]', 'segment');
-    audioForm.set('source_url', audioUrl.href);
+    audioForm.set('file', new Blob([audio], { type: contentType }), `audio.${extension}`);
     const transcriptionController = new AbortController();
-    const transcriptionTimeout = setTimeout(() => transcriptionController.abort(), Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 25_000));
+    const transcriptionTimeout = setTimeout(() => transcriptionController.abort(), Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 10_000));
     let transcriptionResponse;
     try {
       transcriptionResponse = await fetch(new URL('/audio/transcriptions', providerUrl), {

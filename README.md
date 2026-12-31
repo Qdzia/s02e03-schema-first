@@ -30,7 +30,7 @@ The MCP server endpoint at `/mcp` returns HTTP 401 when no valid token is presen
 - `memo_write({ text })` stores a note and returns `{ id }`.
 - `memo_search({ query })` returns `{ notes: [{ id, text, created_at }] }` (maximum 50 matches).
 - `upload({ filename, content, encoding?, mimeType? })` stores text or base64 data and returns `{ url }`. Files are public to anyone with the unguessable link; do not upload confidential data.
-- `transcribe({ url })` fetches a public HTTPS audio URL and returns `{ segments: [{ start, text }] }`. Audio is sent to the configured transcription provider; the request timeout defaults to 25 seconds (`TRANSCRIPTION_TIMEOUT_MS` can override it). Do not use private recordings without permission.
+- `transcribe({ url })` fetches a public HTTPS audio URL and returns `{ segments: [{ start, text }] }`. Audio is sent to the configured transcription provider; the request timeout defaults to 10 seconds (`TRANSCRIPTION_TIMEOUT_MS` can override it). Do not use private recordings without permission.
 
 Structured output schemas are declared for every tool. Uploads and notes use SQLite storage under `DATA_DIR`. Production deployments need a persistent mounted volume at `/data`.
 
