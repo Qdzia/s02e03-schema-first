@@ -268,7 +268,7 @@ function createServer() {
     const transcriptionTimeout = setTimeout(() => transcriptionController.abort(), Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 10_000));
     let transcriptionResponse;
     try {
-      transcriptionResponse = await fetch(new URL('/audio/transcriptions', providerUrl), {
+      transcriptionResponse = await fetch(new URL(`${providerUrl.replace(/\/+$/, '')}/audio/transcriptions`), {
         method: 'POST',
         headers: { authorization: `Bearer ${transcriptionKey}`, 'HTTP-Referer': PUBLIC_BASE_URL || 'http://localhost', 'X-OpenRouter-Title': 'S02E03 MCP server' },
         body: audioForm,
