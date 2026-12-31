@@ -30,7 +30,7 @@ The MCP server endpoint at `/mcp` returns HTTP 401 when no valid token is presen
 - `memo_write({ text })` stores a note and returns `{ id }`.
 - `memo_search({ query })` returns `{ notes: [{ id, text, created_at }] }` (maximum 50 matches).
 - `upload({ filename, content, encoding?, mimeType? })` stores text or base64 data and returns `{ url }`. Files are public to anyone with the unguessable link; do not upload confidential data.
-- `transcribe({ url })` fetches a public HTTPS audio URL and returns `{ segments: [{ start, text }] }`. Audio is sent to the configured transcription provider. Do not use private recordings without permission.
+- `transcribe({ url })` fetches a public HTTPS audio URL and returns `{ segments: [{ start, text }] }`. Audio is sent to the configured transcription provider; the request timeout defaults to 45 seconds (`TRANSCRIPTION_TIMEOUT_MS` can override it). Do not use private recordings without permission.
 
 Structured output schemas are declared for every tool. Uploads and notes use SQLite storage under `DATA_DIR`. Production deployments need a persistent mounted volume at `/data`.
 
@@ -43,7 +43,7 @@ Build and run the included Dockerfile on a host that provides a persistent volum
 1. Create a Railway project from the GitHub repository and deploy the included Dockerfile.
 2. Set `PUBLIC_BASE_URL` to the exact HTTPS origin Railway assigns (include `https://`), plus `NODE_ENV=production`.
 3. Attach persistent storage at `/data`; the service stores OAuth registrations, tokens, notes, and uploaded bytes in SQLite there.
-4. Add `OPENROUTER_API_KEY` in Railway's secret variable settings. Optionally set `TRANSCRIPTION_MODEL` (default `openai/whisper-1`).
+4. Add `OPENROUTER_API_KEY` in Railway's secret variable settings. Optionally set `TRANSCRIPTION_MODEL` (default `openai/whisper-large-v3`).
 5. Deploy, then check `/health`, `/docs`, and `/.well-known/oauth-protected-resource/mcp` over HTTPS. An unauthenticated `GET /mcp` should return HTTP 401 with protected-resource metadata in `WWW-Authenticate`.
 
 Do not use an ephemeral filesystem for a live instance: its SQLite data would be lost on restart or redeploy.
