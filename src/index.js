@@ -4,7 +4,6 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import OpenAI from 'openai';
 import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -251,13 +250,37 @@ function createServer() {
     if (!audio.length) throw new Error(`Audio URL ${audioUrl.href} is empty.`);
     const transcriptionKey = process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY;
     if (!transcriptionKey) throw new Error(`Transcription for audio URL ${audioUrl.href} is not configured: set OPENROUTER_API_KEY.`);
-    const client = new OpenAI({ apiKey: transcriptionKey, baseURL: process.env.OPENAI_BASE_URL || 'https://openrouter.ai/api/v1', timeout: Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 25_000), maxRetries: 0, defaultHeaders: { 'HTTP-Referer': PUBLIC_BASE_URL || 'http://localhost', 'X-OpenRouter-Title': 'S02E03 MCP server' } });
     const extension = ({ 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/aac': 'aac' })[contentType] || 'mp3';
-    let transcription;
+    const providerUrl = process.env.OPENAI_BASE_URL || 'https://openrouter.ai/api/v1';
+    const audioForm = new FormData();
+    audioForm.set('model', process.env.TRANSCRIPTION_MODEL || 'openai/whisper-large-v3-turbo');
+    audioForm.set('language', 'pl');
+    audioForm.set('response_format', 'verbose_json');
+    audioForm.set('timestamp_granularities[]', 'segment');
+    audioForm.set('provider', JSON.stringify({ only: ['groq'], allow_fallbacks: false }));
+    audioForm.set('file', new Blob([audio], { type: contentType }), `audio.${extension}`);
+    const transcriptionController = new AbortController();
+    const transcriptionTimeout = setTimeout(() => transcriptionController.abort(), Number(process.env.TRANSCRIPTION_TIMEOUT_MS || 25_000));
+    let transcriptionResponse;
     try {
-      transcription = await client.audio.transcriptions.create({ file: new File([audio], `audio.${extension}`, { type: contentType }), model: process.env.TRANSCRIPTION_MODEL || 'openai/whisper-large-v3-turbo', language: 'pl', response_format: 'verbose_json', timestamp_granularities: ['segment'], provider: { only: ['groq'], allow_fallbacks: false } });
+      transcriptionResponse = await fetch(new URL('/audio/transcriptions', providerUrl), {
+        method: 'POST',
+        headers: { authorization: `Bearer ${transcriptionKey}`, 'HTTP-Referer': PUBLIC_BASE_URL || 'http://localhost', 'X-OpenRouter-Title': 'S02E03 MCP server' },
+        body: audioForm,
+        signal: transcriptionController.signal
+      });
     } catch (error) {
       throw new Error(`Transcription provider failed for audio URL ${audioUrl.href}: ${error.message}`);
+    } finally {
+      clearTimeout(transcriptionTimeout);
+    }
+    const transcriptionBody = await transcriptionResponse.text();
+    if (!transcriptionResponse.ok) throw new Error(`Transcription provider returned HTTP ${transcriptionResponse.status} for audio URL ${audioUrl.href}: ${transcriptionBody.slice(0, 500)}`);
+    let transcription;
+    try {
+      transcription = JSON.parse(transcriptionBody);
+    } catch {
+      throw new Error(`Transcription provider returned invalid JSON for audio URL ${audioUrl.href}.`);
     }
     const segments = (transcription.segments || []).map(segment => ({ start: Number(segment.start), text: String(segment.text).trim() }));
     if (!segments.length && transcription.text) segments.push({ start: 0, text: String(transcription.text).trim() });
