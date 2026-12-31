@@ -1,5 +1,6 @@
 import { randomBytes, createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
@@ -184,40 +185,77 @@ function createServer() {
   }, async ({ url }) => {
     const audioUrl = new URL(url);
     if (audioUrl.protocol !== 'https:' || audioUrl.username || audioUrl.password) throw new Error('Audio URL must use HTTPS and must not include credentials.');
-    if (!process.env.OPENROUTER_API_KEY && !process.env.OPENAI_API_KEY) throw new Error('Transcription is not configured: set OPENROUTER_API_KEY.');
-    const client = new OpenAI({ apiKey: process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL || 'https://openrouter.ai/api/v1', timeout: 60_000, maxRetries: 1, defaultHeaders: { 'HTTP-Referer': PUBLIC_BASE_URL || 'http://localhost', 'X-OpenRouter-Title': 'S02E03 MCP server' } });
-    const response = await undiciFetch(audioUrl, { signal: AbortSignal.timeout(20_000), redirect: 'error', dispatcher: new Agent({ connect: { lookup: (hostname, options, callback) => {
-      import('node:dns').then(({ lookup }) => lookup(hostname, { ...options, all: true }, (error, addresses) => {
-        if (error) return callback(error);
-        const isPrivate = address => {
-          const normalized = address.toLowerCase();
-          if (isIP(normalized) === 4) {
-            const [a, b] = normalized.split('.').map(Number);
-            return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
-          }
-          if (normalized.startsWith('::ffff:')) return isPrivate(normalized.slice(7));
-          return normalized === '::' || normalized === '::1' || normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('fe80:') || normalized.startsWith('ff');
-        };
-            if (!addresses.length || addresses.some(({ address }) => isPrivate(address))) return callback(new Error('Private or local audio hosts are not allowed'));
-        const selected = addresses[0];
-        callback(null, selected.address, selected.family);
-      }));
-    } } }), headers: { accept: 'audio/*,application/octet-stream' } });
-    if (!response.ok) throw new Error(`Audio fetch failed with HTTP ${response.status}`);
+    const host = audioUrl.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) throw new Error(`Audio URL ${audioUrl.href} is not a public host.`);
+    if (isIP(host)) {
+      const normalized = host.toLowerCase();
+      const blocked = isIP(normalized) === 4
+        ? (() => { const [a, b] = normalized.split('.').map(Number); return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || a >= 224; })()
+        : normalized === '::' || normalized === '::1' || normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('fe80:') || normalized.startsWith('ff') || normalized.startsWith('::ffff:');
+      if (blocked) throw new Error(`Audio URL ${audioUrl.href} points to a private or local address.`);
+    }
+    try {
+      const addresses = await dnsLookup(host, { all: true, verbatim: true });
+      if (!addresses.length) throw new Error('hostname did not resolve');
+      const privateAddress = addresses.find(({ address }) => {
+        const normalized = address.toLowerCase();
+        if (isIP(normalized) === 4) {
+          const [a, b] = normalized.split('.').map(Number);
+          return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+        }
+        return normalized === '::' || normalized === '::1' || normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('fe80:') || normalized.startsWith('ff') || (normalized.startsWith('::ffff:') && isIP(normalized.slice(7)) === 4);
+      });
+      if (privateAddress) throw new Error(`hostname resolved to a private or local address (${privateAddress.address})`);
+    } catch (error) {
+      throw new Error(`Audio URL ${audioUrl.href} could not be fetched: ${error.message}`);
+    }
+    let response;
+    try {
+      response = await undiciFetch(audioUrl, { signal: AbortSignal.timeout(20_000), redirect: 'error', dispatcher: new Agent({ connect: { lookup: (hostname, options, callback) => {
+        dnsLookup(hostname, { ...options, all: true, verbatim: true }).then(addresses => {
+          if (!addresses.length) return callback(new Error('hostname did not resolve'));
+          const isPrivate = address => {
+            const normalized = address.toLowerCase();
+            if (isIP(normalized) === 4) {
+              const [a, b] = normalized.split('.').map(Number);
+              return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+            }
+            if (normalized.startsWith('::ffff:')) return isPrivate(normalized.slice(7));
+            return normalized === '::' || normalized === '::1' || normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('fe80:') || normalized.startsWith('ff');
+          };
+          if (addresses.some(({ address }) => isPrivate(address))) return callback(new Error('hostname resolved to a private or local address'));
+          const selected = addresses[0];
+          if (options.all) return callback(null, addresses);
+          callback(null, selected.address, selected.family);
+        }).catch(callback);
+      } } }), headers: { accept: 'audio/*,application/octet-stream' } });
+    } catch (error) {
+      throw new Error(`Audio URL ${audioUrl.href} could not be fetched: ${error.message}`);
+    }
+    if (!response.ok) throw new Error(`Audio URL ${audioUrl.href} returned HTTP ${response.status}.`);
+    const contentType = response.headers.get('content-type')?.split(';')[0]?.toLowerCase() || 'application/octet-stream';
+    if (!contentType.startsWith('audio/')) throw new Error(`Audio URL ${audioUrl.href} is not an audio file (content type ${contentType}).`);
     const declaredLength = Number(response.headers.get('content-length') || 0);
-    if (declaredLength > MAX_AUDIO_BYTES) throw new Error('Audio exceeds the configured size limit.');
+    if (declaredLength > MAX_AUDIO_BYTES) throw new Error(`Audio URL ${audioUrl.href} exceeds the configured size limit.`);
     const chunks = [];
     let audioSize = 0;
     for await (const chunk of response.body) {
       audioSize += chunk.length;
-      if (audioSize > MAX_AUDIO_BYTES) throw new Error('Audio exceeds the configured size limit.');
+      if (audioSize > MAX_AUDIO_BYTES) throw new Error(`Audio URL ${audioUrl.href} exceeds the configured size limit.`);
       chunks.push(chunk);
     }
     const audio = Buffer.concat(chunks);
-    if (!audio.length) throw new Error('Audio is empty.');
-    const contentType = response.headers.get('content-type')?.split(';')[0] || 'audio/mpeg';
+    if (!audio.length) throw new Error(`Audio URL ${audioUrl.href} is empty.`);
+    const transcriptionKey = process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY;
+    if (!transcriptionKey) throw new Error(`Transcription for audio URL ${audioUrl.href} is not configured: set OPENROUTER_API_KEY.`);
+    const client = new OpenAI({ apiKey: transcriptionKey, baseURL: process.env.OPENAI_BASE_URL || 'https://openrouter.ai/api/v1', timeout: 60_000, maxRetries: 1, defaultHeaders: { 'HTTP-Referer': PUBLIC_BASE_URL || 'http://localhost', 'X-OpenRouter-Title': 'S02E03 MCP server' } });
     const extension = ({ 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/aac': 'aac' })[contentType] || 'mp3';
-    const transcription = await client.audio.transcriptions.create({ file: new File([audio], `audio.${extension}`, { type: contentType }), model: process.env.TRANSCRIPTION_MODEL || 'openai/whisper-1', language: 'pl', response_format: 'verbose_json', timestamp_granularities: ['segment'] });
+    let transcription;
+    try {
+      transcription = await client.audio.transcriptions.create({ file: new File([audio], `audio.${extension}`, { type: contentType }), model: process.env.TRANSCRIPTION_MODEL || 'openai/whisper-1', language: 'pl', response_format: 'verbose_json', timestamp_granularities: ['segment'] });
+    } catch (error) {
+      throw new Error(`Transcription provider failed for audio URL ${audioUrl.href}: ${error.message}`);
+    }
     const segments = (transcription.segments || []).map(segment => ({ start: Number(segment.start), text: String(segment.text).trim() }));
     if (!segments.length && transcription.text) segments.push({ start: 0, text: String(transcription.text).trim() });
     return result({ segments });

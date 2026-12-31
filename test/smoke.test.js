@@ -178,4 +178,12 @@ test('public metadata, authorization and protected MCP tools work', async t => {
   const badAudio = await call(6, 'transcribe', { url: 'http://127.0.0.1/private.wav' });
   assert.equal(badAudio.isError, true);
   assert.match(badAudio.content[0].text, /HTTPS/);
+  const missingAudio = await call(7, 'transcribe', { url: 'https://hq.mega.dev/media/s02e03/missing.mp3' });
+  assert.equal(missingAudio.isError, true);
+  assert.match(missingAudio.content[0].text, /https:\/\/hq\.mega\.dev\/media\/s02e03\/missing\.mp3/);
+  assert.match(missingAudio.content[0].text, /HTTP 404/);
+  const htmlAudio = await call(8, 'transcribe', { url: 'https://hq.mega.dev/login' });
+  assert.equal(htmlAudio.isError, true);
+  assert.match(htmlAudio.content[0].text, /https:\/\/hq\.mega\.dev\/login/);
+  assert.match(htmlAudio.content[0].text, /not an audio file/);
 });
