@@ -40,12 +40,11 @@ Build and run the included Dockerfile on a host that provides a persistent volum
 
 ### Railway (Docker)
 
-1. Push this folder to a repository you control and create a Railway project from the GitHub repository.
-2. Set the service root directory to `S02E03` if the repository contains multiple challenge folders, and deploy from the included Dockerfile.
-3. Set `PUBLIC_BASE_URL` to the exact HTTPS origin Railway assigns, plus `NODE_ENV=production`.
-4. Attach persistent storage at `/data`; the service stores OAuth registrations, tokens, notes, and uploaded bytes in SQLite there.
-5. Add `OPENROUTER_API_KEY` in Railway's secret variable settings. Optionally set `TRANSCRIPTION_MODEL` (default `openai/whisper-1`).
-6. Deploy, then check `/health`, `/docs`, and `/.well-known/oauth-protected-resource/mcp` over HTTPS.
+1. Create a Railway project from the GitHub repository and deploy the included Dockerfile.
+2. Set `PUBLIC_BASE_URL` to the exact HTTPS origin Railway assigns (include `https://`), plus `NODE_ENV=production`.
+3. Attach persistent storage at `/data`; the service stores OAuth registrations, tokens, notes, and uploaded bytes in SQLite there.
+4. Add `OPENROUTER_API_KEY` in Railway's secret variable settings. Optionally set `TRANSCRIPTION_MODEL` (default `openai/whisper-1`).
+5. Deploy, then check `/health`, `/docs`, and `/.well-known/oauth-protected-resource/mcp` over HTTPS. An unauthenticated `GET /mcp` should return HTTP 401 with protected-resource metadata in `WWW-Authenticate`.
 
 Do not use an ephemeral filesystem for a live instance: its SQLite data would be lost on restart or redeploy.
 
