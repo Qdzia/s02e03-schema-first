@@ -8,7 +8,7 @@ const baseUrl = `http://127.0.0.1:${port}`;
 const dataDir = `/tmp/s02e03-test-${process.pid}`;
 const child = spawn(process.execPath, ['src/index.js'], {
   cwd: new URL('..', import.meta.url),
-  env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), PUBLIC_BASE_URL: baseUrl, DATA_DIR: dataDir },
+  env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), PUBLIC_BASE_URL: baseUrl, DATA_DIR: dataDir, OPENROUTER_API_KEY: '', OPENAI_API_KEY: '' },
   stdio: ['ignore', 'pipe', 'pipe']
 });
 let stdout = '';
@@ -45,7 +45,10 @@ test('public metadata, authorization and protected MCP tools work', async t => {
 
   const docs = await fetch(`${baseUrl}/docs`);
   assert.equal(docs.status, 200);
-  assert.match(await docs.text(), /transcribe/);
+  const docsHtml = await docs.text();
+  assert.match(docsHtml, /transcribe/);
+  assert.match(docsHtml, /openai\/whisper-large-v3-turbo/);
+  assert.doesNotMatch(docsHtml, /openai\/whisper-1/);
 
   const prmResponse = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`);
   assert.equal(prmResponse.status, 200);
