@@ -178,6 +178,10 @@ test('public metadata, authorization and protected MCP tools work', async t => {
   const uploaded = await call(5, 'upload', { filename: 'proof.txt', content: 'public proof', encoding: 'utf8', mimeType: 'text/plain' });
   const downloaded = await fetch(uploaded.structuredContent.url);
   assert.equal(await downloaded.text(), 'public proof');
+  const largeUploaded = await call(5, 'upload', { filename: 'large.txt', content: 'x'.repeat(200_000), encoding: 'utf8', mimeType: 'text/plain' });
+  assert.match(largeUploaded.structuredContent.url, /\/files\/[^/]+$/);
+  const largeDownloaded = await fetch(largeUploaded.structuredContent.url);
+  assert.equal((await largeDownloaded.text()).length, 200_000);
   assert.equal((await fetch(`${baseUrl}/files/not-a-real-id`)).status, 404);
   const badAudio = await call(6, 'transcribe', { url: 'http://127.0.0.1/private.wav' });
   assert.equal(badAudio.isError, true);

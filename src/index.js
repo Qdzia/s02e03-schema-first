@@ -4,11 +4,11 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
-import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
 import { isInitializeRequest, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -294,7 +294,9 @@ function createServer() {
 }
 
 const baseUrl = publicBase();
-const app = createMcpExpressApp({ host: HOST, allowedHosts: [baseUrl.hostname] });
+const app = express();
+app.use(hostHeaderValidation([baseUrl.hostname]));
+app.use(express.json({ inflate: false, limit: `${MAX_FILE_BYTES + 64 * 1024}b` }));
 app.use(express.urlencoded({ extended: false, inflate: false, limit: '16kb' }));
 const issuerUrl = new URL('/', baseUrl);
 const mcpUrl = new URL('/mcp', baseUrl);
