@@ -4,7 +4,6 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
@@ -47,7 +46,7 @@ const dbGet = (sql, ...params) => db.prepare(sql).get(...params);
 const dbRun = (sql, ...params) => db.prepare(sql).run(...params);
 const publicBase = () => {
   const base = PUBLIC_BASE_URL || `http://localhost:${PORT}`;
-  const url = new URL(base);
+  const url = new URL(process.env.NODE_ENV === 'production' && !/^https?:\/\//i.test(base) ? `https://${base}` : base);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('PUBLIC_BASE_URL must be a bare HTTP or HTTPS origin without credentials, path, query, or fragment');
   if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') throw new Error('PUBLIC_BASE_URL must use HTTPS in production');
   return url;
@@ -294,10 +293,9 @@ function createServer() {
   return server;
 }
 
-const app = createMcpExpressApp({ host: HOST });
-if (PUBLIC_BASE_URL) app.use(hostHeaderValidation([new URL(PUBLIC_BASE_URL).hostname]));
-app.use(express.urlencoded({ extended: false, inflate: false, limit: '16kb' }));
 const baseUrl = publicBase();
+const app = createMcpExpressApp({ host: HOST, allowedHosts: [baseUrl.hostname] });
+app.use(express.urlencoded({ extended: false, inflate: false, limit: '16kb' }));
 const issuerUrl = new URL('/', baseUrl);
 const mcpUrl = new URL('/mcp', baseUrl);
 app.use(mcpAuthRouter({
