@@ -43,7 +43,7 @@ Build and run the included Dockerfile on a host that provides a persistent volum
 1. Create a Railway project from the GitHub repository and deploy the included Dockerfile.
 2. Set `PUBLIC_BASE_URL` to the exact HTTPS origin Railway assigns (include `https://`), plus `NODE_ENV=production`.
 3. Attach persistent storage at `/data`; the service stores OAuth registrations, tokens, notes, and uploaded bytes in SQLite there.
-4. Add `OPENROUTER_API_KEY` in Railway's secret variable settings. Optionally set `TRANSCRIPTION_MODEL` (default `openai/whisper-large-v3-turbo`).
+4. Set `DATA_DIR=/data` and add `OPENROUTER_API_KEY` in Railway's secret variable settings. The Docker entrypoint fixes ownership of the mounted volume and SQLite files before dropping privileges to the `node` user. Optionally set `TRANSCRIPTION_MODEL` (default `openai/whisper-large-v3-turbo`).
 5. Deploy, then check `/health`, `/docs`, and `/.well-known/oauth-protected-resource/mcp` over HTTPS. An unauthenticated `GET /mcp` should return HTTP 401 with protected-resource metadata in `WWW-Authenticate`.
 
 Do not use an ephemeral filesystem for a live instance: its SQLite data would be lost on restart or redeploy.
